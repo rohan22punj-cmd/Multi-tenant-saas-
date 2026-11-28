@@ -60,6 +60,10 @@ const logger = pino({
       'req.body.secretKey',
       'req.body.webhookSecret',
       'res.headers["set-cookie"]',
+      // Email sensitive data
+      'res.send.link',
+      'error.link',
+      'msg.link',
     ],
     censor: '[REDACTED]',
   },

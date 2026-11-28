@@ -46,6 +46,19 @@ const env = {
   trustProxy: parseInt(process.env.TRUST_PROXY, 10) || 0,
   // Fail mode for revocation when Redis is down
   revocationFailMode: (process.env.REVOCATION_FAIL_MODE || 'open').toLowerCase(),
+  // Email configuration
+  emailProvider: process.env.EMAIL_PROVIDER || 'log', // 'resend', 'smtp', or 'log'
+  resendApiKey: process.env.RESEND_API_KEY,
+  smtpHost: process.env.SMTP_HOST,
+  smtpPort: process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : 587,
+  smtpUser: process.env.SMTP_USER,
+  smtpPass: process.env.SMTP_PASS,
+  emailFrom: process.env.EMAIL_FROM,
+  // Email rate limiting - max invites per hour per tenant
+  emailRateLimit: {
+    max: parseInt(process.env.EMAIL_RATE_LIMIT_MAX, 10) || 100, // emails per hour
+    windowMs: 60 * 60 * 1000, // 1 hour
+  },
 };
 
 export default env;

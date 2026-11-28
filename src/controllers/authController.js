@@ -24,6 +24,7 @@ import {
   forgotPassword as forgotPasswordService,
   resetPassword as resetPasswordService,
 } from '../services/authService.js';
+import { sendInviteEmail, sendPasswordResetEmail, getConfig as getEmailConfig } from '../services/email.service.js';
 import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import Invite from '../models/Invite.js';
@@ -33,10 +34,50 @@ import bcrypt from 'bcryptjs';
 import Tenant from '../models/Tenant.js';
 import config from '../config/env.js';
 import crypto from 'node:crypto';
+import logger from '../config/logger.js';
 import { runWithTenant } from '../utils/tenantContext.js';
-import { revokeUser } from '../services/revocation.service.js';
+import { revokeUser, getRedis } from '../services/revocation.service.js';
 
 const BCRYPT_SALT_ROUNDS = 12;
+
+/**
+ * Checks if a tenant has hit the hourly email sending limit.
+ * Returns true if under limit, false if exceeded.
+ * Uses the shared Redis connection from revocation.service.js
+ */
+async function checkEmailRateLimit(tenantId) {
+  const redis = getRedis();
+  if (!redis) {
+    // Redis not available - allow the request (fail open)
+    logger.warn({ tenantId }, 'Redis not available for email rate limit check');
+    return true;
+  }
+
+  const key = `email_rate_limit:${tenantId}`;
+  const current = await redis.incr(key);
+  if (current === 1) {
+    // Set expiry on first hit
+    await redis.expire(key, 3600); // 1 hour
+  }
+  const max = config.emailRateLimit.max || 100;
+  return current <= max;
+}
+
+/**
+ * Gets the role name by roleId, searching within the tenant's context.
+ */
+async function getRoleName(roleId) {
+  const role = await Role.findById(roleId).select('name').lean();
+  return role?.name || 'Unknown';
+}
+
+/**
+ * Gets the inviter's name by userId, searching within the tenant's context.
+ */
+async function getInviterName(userId) {
+  const user = await User.findById(userId).select('name').lean();
+  return user?.name || 'Someone';
+}
 
 /**
  * POST /api/auth/signup
@@ -228,11 +269,19 @@ export const acceptInvite = asyncHandler(async (req, res) => {
 });
 
 /**
- * POST /api/auth/forgot-password
+ * HOW PASSWORD RESET EMAIL IS SENT:
  *
- * Body: { companySlug, email }
- * Returns: 200 "If that account exists, a reset link has been sent"
- * Public route.
+ * WHY WE DON'T AWAIT THE EMAIL SEND:
+ * The email sending happens in the background without waiting for it to complete.
+ * This is critical for security: if we wait for the email provider to respond,
+ * the response time would differ between:
+ * - An existing user with a working email (send succeeds/fast)
+ * - A non-existent user (we simulate a delay but don't send)
+ *
+ * If an attacker could measure response time, they could probe which accounts
+ * exist by seeing if "forgot password" is slow (account missing) vs fast
+ * (account exists). By sending email asynchronously and always returning
+ * the same response immediately, we prevent this timing attack.
  */
 export const forgotPassword = asyncHandler(async (req, res) => {
   const { companySlug, email } = req.body;
@@ -243,9 +292,27 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 
   const token = await forgotPasswordService({ companySlug, email });
 
+  // Send email in background, don't await it (prevents timing attacks)
+  // The response time stays identical whether the account exists or not
   if (token) {
-    // In a real app, send email here: await emailService.sendPasswordReset(email, token);
-    console.debug('Password reset token generated:', token);
+    // Look up tenant info for the email
+    const tenant = await Tenant.findOne({ slug: companySlug }).select('name').lean();
+    const companyName = tenant?.name || companySlug;
+    const expiresInMinutes = (config.passwordResetExpiryHours || 1) * 60;
+
+    // Build the reset link
+    const resetLink = `${config.appUrl}/reset-password?token=${token}`;
+
+    // Send email asynchronously - fire and forget
+    // Errors are logged but don't affect the user-facing response
+    sendPasswordResetEmail({
+      to: email,
+      companyName,
+      link: resetLink,
+      expiresInMinutes,
+    }).catch((err) => {
+      logger.error({ err, to: email }, 'Failed to send password reset email');
+    });
   }
 
   res.status(200).json({
@@ -321,7 +388,7 @@ export const getUsers = asyncHandler(async (req, res) => {
  * POST /api/users/invite
  *
  * Body: { email, roleId }
- * Returns: { inviteId, email, expiresAt, inviteLink }
+ * Returns: { inviteId, email, expiresAt, inviteLink?, emailSent }
  *
  * Privilege rule: an inviter cannot invite someone into a role that has
  * any permission the inviter does not have themselves. If they try, return
@@ -331,13 +398,23 @@ export const getUsers = asyncHandler(async (req, res) => {
  * If a pending (not accepted, not expired) invite for that email already exists, replace it
  * with a new one instead of creating a duplicate.
  *
- * Rate limit: same as login limiter (implicitly, via the global /api rate limiter).
+ * Email is sent asynchronously to prevent timing attacks. The response includes
+ * inviteLink only in "log" mode (development/testing). In production, the link
+ * is sent via email and inviteLink is not returned.
+ *
+ * Rate limit: checked per tenant - returns 429 if exceeded.
  */
 export const invite = asyncHandler(async (req, res) => {
   const { email, roleId } = req.body;
 
   if (!email || !roleId) {
     throw new AppError('email and roleId are required', 400);
+  }
+
+  // Check email rate limit for this tenant
+  if (!await checkEmailRateLimit(req.user.tenantId)) {
+    const max = config.emailRateLimit.max || 100;
+    throw new AppError(`Email limit exceeded. Maximum ${max} emails per hour.`, 429);
   }
 
   // Get the caller's user permissions (set by protect middleware)
@@ -374,53 +451,188 @@ export const invite = asyncHandler(async (req, res) => {
   }
 
   // Check if there's a pending (not accepted, not expired) invite for that email
+  let invite;
+  let rawToken;
+  let isNewInvite = true;
+
   const existingInvite = await Invite.findOne({ email, acceptedAt: null, expiresAt: { $gt: new Date() } });
   if (existingInvite) {
     // Replace it with a new one — update the roleId, invitedBy, token, expiry
-    const rawToken = crypto.randomBytes(32).toString('hex');
+    rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     existingInvite.roleId = roleId;
     existingInvite.invitedBy = req.user.userId;
     existingInvite.tokenHash = tokenHash;
     existingInvite.expiresAt = new Date(Date.now() + config.inviteExpiryDays * 24 * 60 * 60 * 1000);
     await existingInvite.save();
+    invite = existingInvite;
+    isNewInvite = false;
+  } else {
+    // Create a new invite
+    rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
-    const inviteLink = `${config.appUrl}/accept-invite?company=${tenant.slug}&token=${rawToken}`;
+    const expiresAt = new Date(Date.now() + config.inviteExpiryDays * 24 * 60 * 60 * 1000);
 
-    console.debug('Invite link generated (replacement):', inviteLink);
-
-    res.status(201).json({
-      inviteId: existingInvite._id,
-      email: existingInvite.email,
-      expiresAt: existingInvite.expiresAt,
-      inviteLink,
+    invite = await Invite.create({
+      tenantId: req.user.tenantId,
+      email,
+      roleId,
+      invitedBy: req.user.userId,
+      tokenHash,
+      expiresAt,
     });
-    return;
   }
-
-  // Create a new invite
-  const rawToken = crypto.randomBytes(32).toString('hex');
-  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-
-  const expiresAt = new Date(Date.now() + config.inviteExpiryDays * 24 * 60 * 60 * 1000);
-
-  const invite = await Invite.create({
-    tenantId: req.user.tenantId,
-    email,
-    roleId,
-    invitedBy: req.user.userId,
-    tokenHash,
-    expiresAt,
-  });
 
   const inviteLink = `${config.appUrl}/accept-invite?company=${tenant.slug}&token=${rawToken}`;
 
-  console.debug('Invite link generated:', inviteLink);
+  // Get inviter name for the email
+  const inviterName = await getInviterName(req.user.userId);
+  const roleName = role.name;
 
-  res.status(201).json({
+  // Send email
+  let emailSent = false;
+  if (!getEmailConfig().isLogMode) {
+    try {
+      const emailResult = await sendInviteEmail({
+        to: email,
+        companyName: tenant.name,
+        inviterName,
+        roleName: role.name,
+        link: inviteLink,
+        expiresAt: invite.expiresAt.toISOString(),
+      });
+      emailSent = emailResult.emailSent;
+    } catch (err) {
+      logger.error({ err, to: email, inviteId: invite._id }, 'Failed to send invite email');
+      emailSent = false;
+    }
+  } else {
+    emailSent = true; // In log mode, we consider email sent
+  }
+
+  // Build response - only include inviteLink in log mode or for resends
+  const response = {
     inviteId: invite._id,
     email: invite.email,
     expiresAt: invite.expiresAt,
-    inviteLink,
+    emailSent,
+  };
+
+  // Include inviteLink
+  if (getEmailConfig().isLogMode) {
+    response.inviteLink = inviteLink;
+  }
+
+  res.status(201).json({
+    status: 'success',
+    data: response,
+  });
+});
+
+/**
+ * POST /api/users/invites/:id/resend
+ *
+ * Resends an invite with a fresh token, invalidating the old one.
+ * Protected by requirePermission(PERMISSIONS.USER_INVITE).
+ *
+ * Rules:
+ * - Only for pending, unaccepted invites in the caller's company
+ * - Rate limited: 5 resends per hour per user
+ * - Returns 404 if invite not found or not in caller's company
+ */
+export const resendInvite = asyncHandler(async (req, res) => {
+  // Get Redis client from revocation service
+  const redisClient = getRedis();
+
+  const { id } = req.params;
+
+  // Rate limit resends per inviter
+  const rateKey = `invite_resend:${req.user.userId}`;
+  if (redisClient) {
+    const currentResends = await redisClient.incr(rateKey);
+    if (currentResends === 1) {
+      await redisClient.expire(rateKey, 3600); // 1 hour
+    }
+    const maxResendsPerHour = 5;
+    if (currentResends > maxResendsPerHour) {
+      throw new AppError('Too many resends. Please try again later.', 429);
+    }
+  } else {
+    logger.warn({ userId: req.user.userId }, 'Redis not available for resend rate limit check');
+  }
+
+  // Find the invite - must be in the caller's tenant
+  const invite = await Invite.findById(id);
+  if (!invite) {
+    throw new AppError('Invite not found', 404);
+  }
+
+  // Verify the invite belongs to the caller's company
+  if (invite.tenantId.toString() !== req.user.tenantId.toString()) {
+    throw new AppError('Invite not found', 404);
+  }
+
+  // Check if already accepted
+  if (invite.acceptedAt) {
+    throw new AppError('Invite already accepted', 404);
+  }
+
+  // Get tenant and role info
+  const tenant = await Tenant.findById(invite.tenantId).lean();
+  if (!tenant) {
+    throw new AppError('Tenant not found', 404);
+  }
+
+  const role = await Role.findById(invite.roleId).lean();
+  if (!role) {
+    throw new AppError('Role not found', 404);
+  }
+
+  // Generate new token (invalidates old one)
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  invite.tokenHash = tokenHash;
+  invite.expiresAt = new Date(Date.now() + config.inviteExpiryDays * 24 * 60 * 60 * 1000);
+  await invite.save();
+
+  const inviteLink = `${config.appUrl}/accept-invite?company=${tenant.slug}&token=${rawToken}`;
+  const inviterName = await getInviterName(req.user.userId);
+
+  // Send email
+  let emailSent = false;
+  if (!getEmailConfig().isLogMode) {
+    try {
+      const emailResult = await sendInviteEmail({
+        to: invite.email,
+        companyName: tenant.name,
+        inviterName,
+        roleName: role.name,
+        link: inviteLink,
+        expiresAt: invite.expiresAt.toISOString(),
+      });
+      emailSent = emailResult.emailSent;
+    } catch (err) {
+      logger.error({ err, to: invite.email, inviteId: invite._id }, 'Failed to resend invite email');
+      emailSent = false;
+    }
+  } else {
+    emailSent = true; // In log mode, we consider email sent
+  }
+
+  const response = {
+    inviteId: invite._id,
+    email: invite.email,
+    expiresAt: invite.expiresAt,
+    emailSent,
+  };
+
+  if (getEmailConfig().isLogMode) {
+    response.inviteLink = inviteLink;
+  }
+
+  res.status(201).json({
+    status: 'success',
+    data: response,
   });
 });

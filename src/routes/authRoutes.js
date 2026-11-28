@@ -31,6 +31,7 @@ import {
   refreshTokens,
   logout,
   invite,
+  resendInvite,
   acceptInvite,
   getUsers,
   forgotPassword,
@@ -57,6 +58,15 @@ router.post(
   protect,
   requirePermission(PERMISSIONS.USER_INVITE),
   invite
+);
+
+// Resend an invite (requires USER_INVITE permission)
+// Rate limited: 5 resends per hour per inviter
+router.post(
+  '/users/invites/:id/resend',
+  protect,
+  requirePermission(PERMISSIONS.USER_INVITE),
+  resendInvite
 );
 
 // Accept an invite (public, no login required)
