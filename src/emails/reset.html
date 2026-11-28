@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Password Reset Request</title>
+  <style>
+    /* Default light mode styles */
+    :root {
+      --bg-primary: #ffffff;
+      --bg-secondary: #f8f9fa;
+      --text-primary: #1f2937;
+      --text-secondary: #6b7280;
+      --link-color: #2563eb;
+      --link-hover: #1d4ed8;
+      --border-color: #e5e7eb;
+      --button-bg: #2563eb;
+      --button-text: #ffffff;
+      --button-hover: #1d4ed8;
+    }
+
+    /* Dark mode styles */
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-primary: #111827;
+        --bg-secondary: #1f2937;
+        --text-primary: #f9fafb;
+        --text-secondary: #d1d5db;
+        --link-color: #60a5fa;
+        --link-hover: #3b82f6;
+        --border-color: #374151;
+        --button-bg: #60a5fa;
+        --button-text: #111827;
+        --button-hover: #3b82f6;
+      }
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      line-height: 1.6;
+    }
+
+    .container {
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 32px 16px;
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 32px;
+    }
+
+    .logo {
+      font-size: 28px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: var(--text-primary);
+    }
+
+    .content {
+      background-color: var(--bg-secondary);
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+
+    .content h2 {
+      font-size: 18px;
+      font-weight: 600;
+      margin: 0 0 16px 0;
+      color: var(--text-primary);
+    }
+
+    .content p {
+      margin: 0 0 12px 0;
+      color: var(--text-secondary);
+    }
+
+    .button-container {
+      text-align: center;
+      margin: 32px 0;
+    }
+
+    .button {
+      display: inline-block;
+      background-color: var(--button-bg);
+      color: var(--button-text);
+      text-decoration: none;
+      padding: 12px 24px;
+      border-radius: 6px;
+      font-weight: 500;
+      font-size: 16px;
+      border: none;
+      cursor: pointer;
+    }
+
+    .button:hover {
+      background-color: var(--button-hover);
+    }
+
+    .footer {
+      text-align: center;
+      padding: 24px;
+      margin-top: 32px;
+      border-top: 1px solid var(--border-color);
+    }
+
+    .footer p {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin: 0;
+    }
+
+    .footer a {
+      color: var(--link-color);
+      word-break: break-all;
+    }
+
+    .warning {
+      background-color: var(--bg-primary);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 16px;
+      margin-top: 24px;
+    }
+
+    .warning p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="logo">{{companyName}}</div>
+    </div>
+
+    <div class="content">
+      <h2>Password Reset</h2>
+      <p>We received a request to reset your password for your {{companyName}} account.</p>
+
+      <div class="button-container">
+        <a href="{{link}}" class="button">Reset Password</a>
+      </div>
+
+      <p style="font-size: 14px; color: var(--text-secondary);">Or copy and paste this link:</p>
+      <p style="font-size: 14px; word-break: break-all; color: var(--link-color);">
+        {{link}}
+      </p>
+
+      <div class="warning">
+        <p><strong>Note:</strong> This link will expire in {{expiresInMinutes}} minutes.</p>
+        <p>If you did not request this password reset, please ignore this email. Your password will not be changed.</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <p>If you did not request this password reset, you can safely ignore this email.</p>
+    </div>
+  </div>
+</body>
+</html>

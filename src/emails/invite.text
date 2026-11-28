@@ -1,0 +1,16 @@
+{{companyName}} - Invitation
+
+{{inviterName}} has invited you to join {{companyName}} as a {{roleName}}.
+
+Your Invitation Details:
+- Invited by: {{inviterName}}
+- Company: {{companyName}}
+- Role: {{roleName}}
+- Expires: {{expiresAt}}
+
+Accept your invitation:
+{{link}}
+
+This invitation will expire on {{expiresAt}}.
+
+If you didn't request this invitation, you can ignore this email.
