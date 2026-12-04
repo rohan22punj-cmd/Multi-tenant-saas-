@@ -2101,3 +2101,218 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /api/webhooks/stripe:
+    post:
+      tags: [Billing]
+      summary: Stripe webhook endpoint
+      description: |
+        Receives Stripe webhook events. Validates signature using STRIPE_WEBHOOK_SECRET.
+        This endpoint uses raw body parsing for signature verification.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Webhook received
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - received
+                properties:
+                  received:
+                    type: boolean
+                    example: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/auth/users/invites/{id}/resend:
+    post:
+      tags: [Invites]
+      summary: Resend an invitation with a fresh token
+      description: |
+        Invalidates the old invite token, generates a new one, resets expiry, and resends
+        the invitation email. Only works for pending, unaccepted invites in the caller's company.
+        Rate limited: 5 resends per hour per user.
+        **Permission**: `user:invite`
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: "507f1f77bcf86cd799439016"
+      responses:
+        '201':
+          description: Invite resent
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - data
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  data:
+                    type: object
+                    required:
+                      - inviteId
+                      - email
+                      - expiresAt
+                      - emailSent
+                    properties:
+                      inviteId:
+                        type: string
+                        format: uuid
+                      email:
+                        type: string
+                        format: email
+                      expiresAt:
+                        type: string
+                        format: date-time
+                      emailSent:
+                        type: boolean
+                        example: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Invite not found or not in caller's company
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                status: "error"
+                statusCode: 404
+                message: "Invite not found"
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/activity/checkout:
+    post:
+      tags: [Activity]
+      summary: Create Stripe Checkout session for Pro upgrade
+      description: |
+        Creates a Stripe Checkout session for upgrading to Pro plan.
+        Returns session URL for redirect.
+        **Permission**: `billing:manage`
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Checkout session created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - data
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  data:
+                    type: object
+                    required:
+                      - sessionUrl
+                    properties:
+                      sessionUrl:
+                        type: string
+                        format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/activity/portal:
+    post:
+      tags: [Activity]
+      summary: Create Stripe Billing Portal session
+      description: |
+        Creates a Stripe Billing Portal session for subscription management.
+        Returns portal URL for redirect.
+        **Permission**: `billing:manage`
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Portal session created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - data
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  data:
+                    type: object
+                    required:
+                      - portalUrl
+                    properties:
+                      portalUrl:
+                        type: string
+                        format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/projects/permissions:
+    get:
+      tags: [Projects]
+      summary: Get effective permissions for current user
+      description: |
+        Returns the list of permissions the current user has in their tenant.
+        **Permission**: `project:read`
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - data
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  data:
+                    type: object
+                    required:
+                      - permissions
+                    properties:
+                      permissions:
+                        type: array
+                        items:
+                          type: string
+                        example: ["project:create", "project:read", "project:update", "project:delete"]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'

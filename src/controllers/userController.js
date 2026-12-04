@@ -77,8 +77,10 @@ class AsyncMutex {
   }
 
   run(task) {
+    // Only run the task ONCE. The previous buggy version ran it twice
+    // (once in .then() and once in .catch().then()), causing double responses.
     const run = this.queue.then(() => task());
-    this.queue = this.queue.catch(() => {}).then(() => task());
+    this.queue = run.catch(() => {}); // Swallow errors to not break the chain
     return run;
   }
 }
