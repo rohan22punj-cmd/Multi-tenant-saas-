@@ -1,0 +1,11 @@
+node_modules
+.env
+tests
+docs
+.git
+.gitignore
+Dockerfile
+docker-compose.yml
+jest.config.js
+README.md
+frontend

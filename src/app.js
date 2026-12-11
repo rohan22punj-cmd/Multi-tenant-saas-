@@ -46,6 +46,8 @@ import activityRoutes from './routes/activityRoutes.js';
 import env from './config/env.js';
 import webhookController from './controllers/webhookController.js';
 
+import { readinessCheck } from './utils/shutdown.js';
+
 const app = express();
 
 // ─── Trust Proxy (must be first for correct req.ip behind proxies) ───
@@ -129,8 +131,10 @@ app.use(requestLogger);
 
 // ─── Health Check (no auth, no rate limit) ───
 app.get('/health', (_req, res) => {
-    res.status(200).json({ status: 'ok' });
+  res.status(200).json({ status: 'ok' });
 });
+
+app.get('/ready', readinessCheck);
 
 // ─── Rate Limit all /api routes ───
 app.use('/api', generalLimiter);
