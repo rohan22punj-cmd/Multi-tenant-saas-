@@ -223,6 +223,13 @@ Run: `npm test` (Jest + mongodb‑memory‑server, no Docker needed) or `npm run
 | IP‑based rate limiting per account | Planned |
 | Revocation list for immediate role changes | Planned |
 
+## Deployment
+
+See [docs/DEPLOY.md](docs/DEPLOY.md) for step-by-step instructions for MongoDB Atlas, Upstash Redis, Render, and Vercel.
+
+**Live URL**: [Coming Soon]
+**Demo Video**: [Coming Soon]
+
 ## Coming soon
 
 [Coming soon] Live demo link and demo video placeholder.
