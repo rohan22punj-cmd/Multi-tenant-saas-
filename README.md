@@ -1,3 +1,10 @@
+[![GitHub Actions Status](https://img.shields.io/github/actions/workflow/status/rohan22punj-cmd/Multi-tenant-saas-/ci.yml)](https://github.com/rohan22punj-cmd/Multi-tenant-saas-/actions)
+[![Node.js](https://img.shields.io/badge/node.js-v20-brightgreen)](https://nodejs.org/)
+[![License: ISC](https://img.shields.io/badge/License-ISC-yellow.svg)](https://opensource.org/licenses/ISC)
+
+**Live URL**: [Coming Soon]
+**Demo Video**: [Coming Soon]
+
 # Multi-Tenant SaaS Backend
 
 [![GitHub Actions Status](https://img.shields.io/github/actions/workflow/status/rohan22punj-cmd/Multi-tenant-saas-/ci.yml)](https://github.com/rohan22punj-cmd/Multi-tenant-saas-/actions)
@@ -33,7 +40,7 @@ Multiple companies share one server and one database, but each company's data mu
 | OpenAPI spec validation | Built | `tests/openapi.test.js` |
 | CI (test, audit, docker jobs) | Built | `.github/workflows/ci.yml` |
 | Dependabot (weekly npm updates) | Built | `.github/dependabot.yml` |
-| API docs (Swagger at /api/docs) | Planned | `src/docs/openapi.yaml` |
+| API docs (Swagger at /api/docs) | Built (dev only) | `src/app.js` |
 | Email verification / welcome emails | Planned | — |
 | Frontend UI | Planned | — |
 | Stripe billing (live prices) | Planned | — |
